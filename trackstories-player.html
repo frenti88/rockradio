@@ -19173,9 +19173,13 @@
 
       playViaSpotifySdk(targetUri, durationMs = 180000, seqToken = this.playbackSeq, onFallback = null) {
         if (window.GlamRockSpecial) window.GlamRockSpecial.stop();
-        if (!spotifySdkDeviceId || !targetUri) {
+        if (!targetUri) {
           if (onFallback) onFallback();
           return;
+        }
+        // Unlock browser audio context inside user gesture for Spotify Web Playback SDK
+        if (spotifySdkPlayer && typeof spotifySdkPlayer.activateElement === 'function') {
+          try { spotifySdkPlayer.activateElement().catch(() => {}); } catch (_) {}
         }
         this.stopHtmlAudio();
         this.activeEngine = 'sdk';
@@ -19186,35 +19190,73 @@
         startSpotifyProgressSimulation();
         updatePlayUI(true);
 
-        getValidSpotifyToken().then(t => {
-          if (seqToken !== this.playbackSeq) return;
-          if (!t) {
+        (async () => {
+          const failPlayback = () => {
+            if (seqToken !== this.playbackSeq) return;
             this.spotifyIsPlaying = false;
             stopSpotifyProgressSimulation();
             if (onFallback) onFallback();
             else updatePlayUI(false);
-            return;
-          }
-          fetch(`https://api.spotify.com/v1/me/player/play?device_id=${spotifySdkDeviceId}`, {
-            method: 'PUT',
-            headers: { 'Authorization': `Bearer ${t}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ uris: [targetUri] })
-          }).then(res => {
+          };
+
+          const devId = (typeof ensureSpotifySdkReady === 'function')
+            ? await ensureSpotifySdkReady(4500)
+            : spotifySdkDeviceId;
+          if (seqToken !== this.playbackSeq) return;
+          if (!devId) { failPlayback(); return; }
+
+          const attemptPlay = async (token, deviceId) => {
+            return fetch(`https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(deviceId)}`, {
+              method: 'PUT',
+              headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ uris: [targetUri] })
+            });
+          };
+
+          let t = await getValidSpotifyToken();
+          if (seqToken !== this.playbackSeq) return;
+          if (!t) { failPlayback(); return; }
+
+          try {
+            let res = await attemptPlay(t, devId);
+            if (seqToken !== this.playbackSeq) return;
+
+            // 401: token expired on the edge -> force refresh and retry once
+            if (res.status === 401) {
+              t = await getValidSpotifyToken(true);
+              if (seqToken !== this.playbackSeq) return;
+              if (t) res = await attemptPlay(t, devId);
+            }
+
+            // 404: device went idle/unfocused -> transfer playback to wake it, then retry
+            if (res.status === 404 && t) {
+              await fetch('https://api.spotify.com/v1/me/player', {
+                method: 'PUT',
+                headers: { 'Authorization': `Bearer ${t}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ device_ids: [devId], play: false })
+              }).catch(() => {});
+              await new Promise(r => setTimeout(r, 380));
+              if (seqToken !== this.playbackSeq) return;
+              res = await attemptPlay(t, devId);
+            }
+
+            // Transient 5xx -> retry once after brief backoff
+            if (res.status >= 500 && t) {
+              await new Promise(r => setTimeout(r, 600));
+              if (seqToken !== this.playbackSeq) return;
+              res = await attemptPlay(t, devId);
+            }
+
             if (seqToken !== this.playbackSeq) return;
             if (!res.ok) {
-              this.spotifyIsPlaying = false;
-              stopSpotifyProgressSimulation();
-              if (onFallback) onFallback();
-              else updatePlayUI(false);
+              console.warn('[Spotify SDK] play failed after recovery, status:', res.status);
+              failPlayback();
             }
-          }).catch(() => {
-            if (seqToken !== this.playbackSeq) return;
-            this.spotifyIsPlaying = false;
-            stopSpotifyProgressSimulation();
-            if (onFallback) onFallback();
-            else updatePlayUI(false);
-          });
-        });
+          } catch (err) {
+            console.warn('[Spotify SDK] network error during play:', err);
+            failPlayback();
+          }
+        })();
       },
       
       playSpotify(track, queue = [], index = -1) {
@@ -20204,38 +20246,57 @@
       localStorage.setItem('sp_expires_at', String(expiresAt));
     }
 
-    async function getValidSpotifyToken() {
+    let _spotifyRefreshPromise = null;
+
+    async function getValidSpotifyToken(forceRefresh = false) {
       const token = localStorage.getItem('sp_access_token');
       const expiresAt = parseInt(localStorage.getItem('sp_expires_at') || '0', 10);
-      if (token && Date.now() < expiresAt) {
+      // 2-minute proactive refresh buffer to prevent mid-song token expiry
+      if (!forceRefresh && token && Date.now() < (expiresAt - 120000)) {
         return token;
       }
 
       const refreshToken = localStorage.getItem('sp_refresh_token');
-      if (!refreshToken) return null;
-
-      try {
-        const body = new URLSearchParams({
-          grant_type: 'refresh_token',
-          refresh_token: refreshToken,
-          client_id: SPOTIFY_CLIENT_ID
-        });
-        const response = await fetch('https://accounts.spotify.com/api/token', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: body.toString()
-        });
-        if (!response.ok) {
-          logoutSpotify();
-          return null;
-        }
-        const data = await response.json();
-        saveSpotifyTokens(data);
-        return data.access_token;
-      } catch (err) {
-        console.warn('Error refreshing Spotify token:', err);
-        return null;
+      if (!refreshToken) {
+        return (token && Date.now() < expiresAt) ? token : null;
       }
+
+      if (_spotifyRefreshPromise) {
+        return _spotifyRefreshPromise;
+      }
+
+      _spotifyRefreshPromise = (async () => {
+        try {
+          const body = new URLSearchParams({
+            grant_type: 'refresh_token',
+            refresh_token: refreshToken,
+            client_id: SPOTIFY_CLIENT_ID
+          });
+          const response = await fetch('https://accounts.spotify.com/api/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: body.toString()
+          });
+          if (!response.ok) {
+            if (response.status === 400 || response.status === 401) {
+              logoutSpotify();
+              return null;
+            }
+            // Transient 5xx: keep existing token if not yet expired
+            return (token && Date.now() < expiresAt) ? token : null;
+          }
+          const data = await response.json();
+          saveSpotifyTokens(data);
+          return data.access_token;
+        } catch (err) {
+          console.warn('Error refreshing Spotify token:', err);
+          return (token && Date.now() < expiresAt) ? token : null;
+        } finally {
+          _spotifyRefreshPromise = null;
+        }
+      })();
+
+      return _spotifyRefreshPromise;
     }
 
     async function fetchSpotifyUserProfile() {
@@ -20330,6 +20391,27 @@
       }
     }
 
+    function ensureSpotifySdkReady(timeoutMs = 4500) {
+      if (spotifySdkDeviceId) return Promise.resolve(spotifySdkDeviceId);
+      if (!spotifySdkPlayer) {
+        initSpotifyWebPlaybackSDK();
+      } else {
+        try { spotifySdkPlayer.connect().catch(() => {}); } catch (_) {}
+      }
+      return new Promise((resolve) => {
+        if (spotifySdkDeviceId) { resolve(spotifySdkDeviceId); return; }
+        window._spotifySdkReadyResolvers = window._spotifySdkReadyResolvers || [];
+        let settled = false;
+        const done = (id) => {
+          if (settled) return;
+          settled = true;
+          resolve(id || spotifySdkDeviceId || null);
+        };
+        window._spotifySdkReadyResolvers.push(done);
+        setTimeout(() => done(null), timeoutMs);
+      });
+    }
+
     function initSpotifyWebPlaybackSDK() {
       if (window.Spotify || document.getElementById('spotify-player-sdk-script')) return;
       window.onSpotifyWebPlaybackSDKReady = () => {
@@ -20344,7 +20426,38 @@
 
         spotifySdkPlayer.addListener('ready', ({ device_id }) => {
           spotifySdkDeviceId = device_id;
+          window._spotifySdkReadyResolvers && window._spotifySdkReadyResolvers.splice(0).forEach(fn => fn(device_id));
           console.log('Spotify Web Playback SDK listo en dispositivo:', device_id);
+        });
+
+        spotifySdkPlayer.addListener('not_ready', ({ device_id }) => {
+          console.warn('Spotify Web Playback SDK not_ready en dispositivo:', device_id);
+          if (spotifySdkDeviceId === device_id) spotifySdkDeviceId = null;
+          setTimeout(() => {
+            if (spotifySdkPlayer && !spotifySdkDeviceId) {
+              spotifySdkPlayer.connect().catch(() => {});
+            }
+          }, 1500);
+        });
+
+        spotifySdkPlayer.addListener('authentication_error', async ({ message }) => {
+          console.warn('Spotify SDK authentication_error:', message);
+          const fresh = await getValidSpotifyToken(true);
+          if (fresh && spotifySdkPlayer) {
+            spotifySdkPlayer.connect().catch(() => {});
+          }
+        });
+
+        spotifySdkPlayer.addListener('initialization_error', ({ message }) => {
+          console.warn('Spotify SDK initialization_error:', message);
+        });
+
+        spotifySdkPlayer.addListener('account_error', ({ message }) => {
+          console.warn('Spotify SDK account_error (requiere Premium):', message);
+        });
+
+        spotifySdkPlayer.addListener('playback_error', ({ message }) => {
+          console.warn('Spotify SDK playback_error:', message);
         });
 
         spotifySdkPlayer.addListener('player_state_changed', (state) => {
@@ -20384,6 +20497,20 @@
 
         spotifySdkPlayer.connect();
       };
+
+      if (!window._spotifySdkReconnectBound) {
+        window._spotifySdkReconnectBound = true;
+        window.addEventListener('online', () => {
+          if (spotifySdkPlayer && !spotifySdkDeviceId) {
+            spotifySdkPlayer.connect().catch(() => {});
+          }
+        });
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden && spotifySdkPlayer && !spotifySdkDeviceId) {
+            spotifySdkPlayer.connect().catch(() => {});
+          }
+        });
+      }
 
       const script = document.createElement('script');
       script.id = 'spotify-player-sdk-script';
