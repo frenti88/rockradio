@@ -5915,7 +5915,10 @@
       </section>
 
       <!-- ESPECIAL DOCUMENTAL EDITORIAL — TRACKSTORIES -->
-      <section class="ts-special-section" id="kissDocSpecialSection" aria-labelledby="kissSpecialTitle">
+      <section class="ts-special-section" id="kissDocSpecialSection" aria-labelledby="kissSpecialTitle" style="display:none;">
+        <div style="margin-bottom:12px;">
+          <button type="button" class="ts-special-btn-secondary" id="btnBackHomeFromKiss" onclick="if(typeof switchAppView==='function') switchAppView('home');">← Volver al inicio</button>
+        </div>
         <div class="ts-special-card">
           <img class="ts-special-cover" src="podcasts/cover_kiss_doc.svg" alt="KISS: Más allá del maquillaje" loading="lazy" />
           <div class="ts-special-meta">
@@ -17205,6 +17208,7 @@
       const filterBarEl = document.getElementById('spotifyHomeFilterBar');
       const djHeroSec = document.getElementById('djFredHeroSection');
       const glamSpecialSec = document.getElementById('glamRockSpecialSection');
+      const kissSpecialSec = document.getElementById('kissDocSpecialSection');
       const homeShelvesSec = document.getElementById('spotifyHomeShelves');
       const djPlaylistSec = document.getElementById('djFredPlaylistSection');
       const spPlaylistSec = document.getElementById('spotifyPlaylistSection');
@@ -17218,8 +17222,25 @@
       const membersSecEl = document.querySelector('.spotify-members-section');
 
       if (glamSpecialSec) glamSpecialSec.style.display = (mode === 'home') ? '' : 'none';
+      if (kissSpecialSec) kissSpecialSec.style.display = (mode === 'kiss') ? 'block' : 'none';
 
-      if (mode === 'home') {
+      if (mode === 'kiss') {
+        if (filterBarEl) filterBarEl.style.display = 'none';
+        if (quickSec) quickSec.style.display = 'none';
+        if (djHeroSec) djHeroSec.style.display = 'none';
+        if (homeShelvesSec) homeShelvesSec.style.display = 'none';
+        if (djPlaylistSec) djPlaylistSec.style.display = 'none';
+        if (spPlaylistSec) spPlaylistSec.style.display = 'none';
+        if (bandTopNav) bandTopNav.style.display = 'none';
+        if (heroBannerEl) heroBannerEl.style.display = 'none';
+        if (actionBarEl) actionBarEl.style.display = 'none';
+        if (tableSecEl) tableSecEl.style.display = 'none';
+        if (lyricsSecEl) lyricsSecEl.style.display = 'none';
+        if (aboutSecEl) aboutSecEl.style.display = 'none';
+        if (discoSecEl) discoSecEl.style.display = 'none';
+        if (membersSecEl) membersSecEl.style.display = 'none';
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else if (mode === 'home') {
         if (filterBarEl) filterBarEl.style.display = 'none';
         if (quickSec) quickSec.style.display = '';
         if (djHeroSec) djHeroSec.style.display = '';
@@ -18692,6 +18713,34 @@
           if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'center' });
         });
         plFrag.appendChild(glamPlCard);
+
+        // Card #3: Especial Documental KISS: Más allá del maquillaje dentro de Tus Playlists
+        const kissPlCard = document.createElement('div');
+        kissPlCard.className = 'home-sp-card';
+        kissPlCard.innerHTML = `
+          <div class="home-sp-card-art">
+            <img src="podcasts/cover_kiss_doc.svg" alt="KISS: Más allá del maquillaje" loading="lazy">
+            <span class="home-sp-card-badge">ESPECIAL • 25 CAP.</span>
+            <button class="home-sp-card-play" type="button" title="Reproducir KISS: Más allá del maquillaje" aria-label="Reproducir especial KISS">
+              <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            </button>
+          </div>
+          <div class="home-sp-card-title">KISS: Más allá del maquillaje</div>
+          <div class="home-sp-card-sub">Especial Documental • TrackStories • 25 pistas</div>
+        `;
+        kissPlCard.addEventListener('click', (e) => {
+          switchAppView('kiss');
+          const bar = document.getElementById('kissSpecialPlayerBar');
+          const chList = document.getElementById('kissChaptersList');
+          if (bar) bar.classList.add('visible');
+          if (chList) chList.classList.add('open');
+          if (e.target.closest('.home-sp-card-play')) {
+            e.stopPropagation();
+            const playBtn = document.getElementById('kissPlayPauseBtn');
+            if (playBtn) playBtn.click();
+          }
+        });
+        plFrag.appendChild(kissPlCard);
 
         playlistsToShow.slice(0, 6).forEach(pl => {
           plFrag.appendChild(createSpotifyHomePlaylistCard(pl));
