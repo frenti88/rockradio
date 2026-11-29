@@ -21727,5 +21727,555 @@
     })();
   </script>
 
+
+<!-- =========================================================
+     MOBILE FULL-SCREEN NOW PLAYING SHEET (Spotify-style, mobile only)
+     ========================================================= -->
+<style>
+  #mobileNowPlayingSheet {
+    display: none;
+  }
+  @media (max-width: 768px) {
+    .spotify-player-bar {
+      cursor: pointer;
+    }
+    #mobileNowPlayingSheet {
+      display: flex;
+      flex-direction: column;
+      position: fixed;
+      inset: 0;
+      z-index: 99999;
+      color: #ffffff;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: env(safe-area-inset-top, 14px) 22px calc(env(safe-area-inset-bottom, 20px) + 24px);
+      transform: translateY(100%);
+      opacity: 0;
+      pointer-events: none;
+      transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+      background: linear-gradient(145deg, #0f172a, #24122e, #0d2229, #1f121b, #0c1322);
+      background-size: 320% 320%;
+      animation: mnpGradientShift 16s ease-in-out infinite;
+    }
+    #mobileNowPlayingSheet.open {
+      transform: translateY(0);
+      opacity: 1;
+      pointer-events: auto;
+    }
+    @keyframes mnpGradientShift {
+      0%   { background-position: 0% 20%; }
+      33%  { background-position: 100% 50%; }
+      66%  { background-position: 40% 100%; }
+      100% { background-position: 0% 20%; }
+    }
+    .mnp-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 0 14px;
+      flex-shrink: 0;
+    }
+    .mnp-icon-btn {
+      background: transparent;
+      border: none;
+      color: rgba(255,255,255,0.92);
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .mnp-icon-btn:active {
+      background: rgba(255,255,255,0.12);
+    }
+    .mnp-context-label {
+      font-size: 0.84rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: rgba(255,255,255,0.92);
+      text-align: center;
+      max-width: 65%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .mnp-art-stage {
+      flex: 1 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px 0 24px;
+      min-height: 230px;
+    }
+    .mnp-art-large {
+      width: min(74vw, 310px);
+      height: min(74vw, 310px);
+      border-radius: 14px;
+      object-fit: cover;
+      box-shadow: 0 22px 54px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255,255,255,0.08);
+      background: #141824;
+    }
+    .mnp-track-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .mnp-mini-art {
+      width: 46px;
+      height: 46px;
+      border-radius: 7px;
+      object-fit: cover;
+      flex-shrink: 0;
+      background: #181c28;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+    }
+    .mnp-track-meta {
+      flex: 1;
+      min-width: 0;
+    }
+    .mnp-track-title {
+      font-size: 1.28rem;
+      font-weight: 800;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      line-height: 1.2;
+    }
+    .mnp-track-artist {
+      font-size: 0.92rem;
+      color: rgba(255,255,255,0.72);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 3px;
+    }
+    .mnp-scrubber-wrap {
+      margin-bottom: 18px;
+    }
+    .mnp-progress-track {
+      position: relative;
+      width: 100%;
+      height: 22px;
+      display: flex;
+      align-items: center;
+      cursor: pointer;
+    }
+    .mnp-progress-rail {
+      width: 100%;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.22);
+      position: relative;
+      overflow: visible;
+    }
+    .mnp-progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: #ffffff;
+      position: relative;
+    }
+    .mnp-progress-fill::after {
+      content: '';
+      position: absolute;
+      right: -6px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.45);
+    }
+    .mnp-times-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.74rem;
+      color: rgba(255,255,255,0.68);
+      font-variant-numeric: tabular-nums;
+      margin-top: 2px;
+    }
+    .mnp-controls-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 24px;
+      padding: 0 2px;
+    }
+    .mnp-ctrl-btn {
+      background: transparent;
+      border: none;
+      color: #ffffff;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .mnp-ctrl-btn.subtle {
+      color: rgba(255,255,255,0.7);
+    }
+    .mnp-ctrl-btn:active {
+      transform: scale(0.92);
+    }
+    .mnp-play-circle {
+      width: 66px;
+      height: 66px;
+      border-radius: 50%;
+      border: none;
+      background: #ffffff;
+      color: #0b0d14;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.38);
+      -webkit-tap-highlight-color: transparent;
+    }
+    .mnp-play-circle:active {
+      transform: scale(0.94);
+    }
+    .mnp-play-circle svg {
+      width: 30px;
+      height: 30px;
+      fill: currentColor;
+    }
+    .mnp-lyrics-card {
+      background: rgba(58, 96, 120, 0.72);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 16px;
+      padding: 16px 18px 20px;
+      margin-top: 4px;
+    }
+    .mnp-lyrics-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .mnp-lyrics-heading {
+      font-size: 0.96rem;
+      font-weight: 800;
+      color: #ffffff;
+    }
+    .mnp-lyrics-expand {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(0,0,0,0.28);
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .mnp-lyrics-body {
+      max-height: 170px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: max-height 0.3s ease;
+    }
+    .mnp-lyrics-card.expanded .mnp-lyrics-body {
+      max-height: 58vh;
+    }
+    .mnp-lyric-line {
+      font-size: 1.05rem;
+      line-height: 1.42;
+      font-weight: 700;
+      color: rgba(255,255,255,0.58);
+      transition: color 0.2s ease, transform 0.2s ease;
+    }
+    .mnp-lyric-line.active {
+      color: #ffffff;
+    }
+  }
+</style>
+
+<div id="mobileNowPlayingSheet" role="dialog" aria-modal="true" aria-label="Reproductor en pantalla completa">
+  <div class="mnp-header">
+    <button type="button" class="mnp-icon-btn" id="mnpCloseBtn" aria-label="Cerrar reproductor">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
+    <div class="mnp-context-label" id="mnpContextLabel">TrackStories Radio</div>
+    <button type="button" class="mnp-icon-btn" id="mnpMoreBtn" aria-label="Más opciones">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+    </button>
+  </div>
+
+  <div class="mnp-art-stage">
+    <img id="mnpArtLarge" class="mnp-art-large" src="img/trackstories_playlist_cover.png" alt="Portada" />
+  </div>
+
+  <div class="mnp-track-row">
+    <img id="mnpMiniArt" class="mnp-mini-art" src="img/trackstories_playlist_cover.png" alt="" />
+    <div class="mnp-track-meta">
+      <div class="mnp-track-title" id="mnpTrackTitle">TrackStories</div>
+      <div class="mnp-track-artist" id="mnpTrackArtist">DJ Fred • Rock Radio</div>
+    </div>
+  </div>
+
+  <div class="mnp-scrubber-wrap">
+    <div class="mnp-progress-track" id="mnpProgressTrack">
+      <div class="mnp-progress-rail">
+        <div class="mnp-progress-fill" id="mnpProgressFill"></div>
+      </div>
+    </div>
+    <div class="mnp-times-row">
+      <span id="mnpTimeCurrent">0:00</span>
+      <span id="mnpTimeTotal">0:00</span>
+    </div>
+  </div>
+
+  <div class="mnp-controls-row">
+    <button type="button" class="mnp-ctrl-btn subtle" id="mnpShuffleBtn" aria-label="Aleatorio">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>
+    </button>
+    <button type="button" class="mnp-ctrl-btn" id="mnpPrevBtn" aria-label="Canción anterior">
+      <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+    </button>
+    <button type="button" class="mnp-play-circle" id="mnpPlayPauseBtn" aria-label="Reproducir o pausar">
+      <svg id="mnpPlayIcon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+      <svg id="mnpPauseIcon" class="hidden" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+    </button>
+    <button type="button" class="mnp-ctrl-btn" id="mnpNextBtn" aria-label="Siguiente canción">
+      <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+    </button>
+    <button type="button" class="mnp-ctrl-btn subtle" id="mnpRepeatBtn" aria-label="Repetir">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>
+    </button>
+  </div>
+
+  <div class="mnp-lyrics-card" id="mnpLyricsCard">
+    <div class="mnp-lyrics-header">
+      <span class="mnp-lyrics-heading">Letras • Transcripción</span>
+      <button type="button" class="mnp-lyrics-expand" id="mnpLyricsExpandBtn" aria-label="Expandir letras">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+      </button>
+    </div>
+    <div class="mnp-lyrics-body" id="mnpLyricsBody">
+      <div class="mnp-lyric-line active">Selecciona una canción con historia para leer la transcripción en vivo.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function initMobileNowPlayingSheet() {
+  const sheet = document.getElementById('mobileNowPlayingSheet');
+  if (!sheet) return;
+
+  const isMobileViewport = () => window.matchMedia('(max-width: 768px)').matches;
+  const closeBtn = document.getElementById('mnpCloseBtn');
+  const artLarge = document.getElementById('mnpArtLarge');
+  const miniArt = document.getElementById('mnpMiniArt');
+  const titleEl = document.getElementById('mnpTrackTitle');
+  const artistEl = document.getElementById('mnpTrackArtist');
+  const contextEl = document.getElementById('mnpContextLabel');
+  const progTrack = document.getElementById('mnpProgressTrack');
+  const progFill = document.getElementById('mnpProgressFill');
+  const timeCur = document.getElementById('mnpTimeCurrent');
+  const timeTot = document.getElementById('mnpTimeTotal');
+  const playPauseBtn = document.getElementById('mnpPlayPauseBtn');
+  const playIcon = document.getElementById('mnpPlayIcon');
+  const pauseIcon = document.getElementById('mnpPauseIcon');
+  const prevBtn = document.getElementById('mnpPrevBtn');
+  const nextBtn = document.getElementById('mnpNextBtn');
+  const lyricsCard = document.getElementById('mnpLyricsCard');
+  const lyricsExpandBtn = document.getElementById('mnpLyricsExpandBtn');
+  const lyricsBody = document.getElementById('mnpLyricsBody');
+
+  let syncTimer = null;
+  let lastLyricsKey = '';
+
+  function openSheet() {
+    if (!isMobileViewport()) return;
+    syncFromPlayerBar();
+    sheet.classList.add('open');
+    document.body.style.overflow = 'hidden';
+    if (!syncTimer) syncTimer = setInterval(syncFromPlayerBar, 350);
+  }
+
+  function closeSheet() {
+    sheet.classList.remove('open');
+    document.body.style.overflow = '';
+    if (syncTimer) { clearInterval(syncTimer); syncTimer = null; }
+  }
+
+  function getActiveLyricsLines() {
+    try {
+      if (typeof isDjFredActive !== 'undefined' && isDjFredActive && typeof djFredQueue !== 'undefined' && typeof djFredIndex !== 'undefined') {
+        const item = djFredQueue[djFredIndex];
+        if (item) {
+          if (Array.isArray(item.lyrics) && item.lyrics.length) {
+            return { key: item.id || item.title, lines: item.lyrics };
+          }
+          if (item.summary) {
+            return { key: (item.id || item.title) + '_sum', lines: [{ start: 0, end: 9999, text: item.summary }] };
+          }
+        }
+      }
+    } catch (_) {}
+    return {
+      key: 'default',
+      lines: [{ start: 0, end: 9999, text: 'Disfrutando música en TrackStories Radio.' }]
+    };
+  }
+
+  function parseSec(str) {
+    if (!str) return 0;
+    const parts = String(str).trim().replace('-', '').split(':').map(Number);
+    if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1])) return parts[0] * 60 + parts[1];
+    return 0;
+  }
+
+  function syncFromPlayerBar() {
+    const barThumb = document.getElementById('barThumbImg');
+    const barT = document.getElementById('barTitle');
+    const barA = document.getElementById('barArtist');
+    const barCur = document.getElementById('barTimeCurrent');
+    const barTot = document.getElementById('barTimeTotal');
+    const miniFill = document.getElementById('miniProgressFill');
+    const spFill = document.getElementById('spotifyProgressFill');
+    const miniPause = document.getElementById('miniBarPauseIcon');
+
+    if (barThumb && barThumb.src) {
+      if (artLarge.src !== barThumb.src) artLarge.src = barThumb.src;
+      if (miniArt.src !== barThumb.src) miniArt.src = barThumb.src;
+    }
+    if (barT) titleEl.textContent = barT.textContent || 'TrackStories';
+    if (barA) artistEl.textContent = (barA.textContent || 'DJ Fred • Rock Radio').trim();
+    if (contextEl) {
+      contextEl.textContent = (typeof isDjFredActive !== 'undefined' && isDjFredActive)
+        ? 'TrackStories • La otra cara'
+        : 'TrackStories Radio';
+    }
+    if (barCur) timeCur.textContent = barCur.textContent || '0:00';
+    if (barTot) timeTot.textContent = barTot.textContent || '0:00';
+
+    const pctWidth = (spFill && spFill.style.width) || (miniFill && miniFill.style.width) || '0%';
+    progFill.style.width = pctWidth;
+
+    const playing = miniPause ? !miniPause.classList.contains('hidden') : false;
+    if (playing) {
+      playIcon.classList.add('hidden');
+      pauseIcon.classList.remove('hidden');
+    } else {
+      playIcon.classList.remove('hidden');
+      pauseIcon.classList.add('hidden');
+    }
+
+    // Sync lyrics / transcription
+    const { key, lines } = getActiveLyricsLines();
+    if (key !== lastLyricsKey) {
+      lastLyricsKey = key;
+      lyricsBody.innerHTML = lines.map((l, i) =>
+        `<div class="mnp-lyric-line${i === 0 ? ' active' : ''}" data-start="${l.start || 0}" data-end="${l.end || 9999}">${l.text}</div>`
+      ).join('');
+    }
+    const curSec = parseSec(timeCur.textContent);
+    const lineEls = lyricsBody.querySelectorAll('.mnp-lyric-line');
+    lineEls.forEach(el => {
+      const s = parseFloat(el.dataset.start || '0');
+      const e = parseFloat(el.dataset.end || '9999');
+      const isAct = curSec >= s && curSec < e;
+      el.classList.toggle('active', isAct);
+    });
+  }
+
+  // Tap on bottom floating player bar (mobile only) -> open full-screen Now Playing
+  const playerBar = document.querySelector('.spotify-player-bar');
+  if (playerBar) {
+    playerBar.addEventListener('click', (e) => {
+      if (!isMobileViewport()) return;
+      if (e.target.closest('button, input, .volume-control-box')) return;
+      openSheet();
+    });
+  }
+
+  if (closeBtn) closeBtn.addEventListener('click', closeSheet);
+
+  // Swipe-down gesture on header/artwork to close
+  let touchStartY = 0;
+  sheet.addEventListener('touchstart', (e) => {
+    if (sheet.scrollTop <= 0 && e.touches.length === 1) {
+      touchStartY = e.touches[0].clientY;
+    } else {
+      touchStartY = 0;
+    }
+  }, { passive: true });
+  sheet.addEventListener('touchend', (e) => {
+    if (touchStartY && e.changedTouches.length === 1) {
+      const dy = e.changedTouches[0].clientY - touchStartY;
+      if (dy > 85) closeSheet();
+    }
+    touchStartY = 0;
+  }, { passive: true });
+
+  // Transport controls delegate to existing app buttons
+  if (playPauseBtn) {
+    playPauseBtn.addEventListener('click', () => {
+      const btn = document.getElementById('btnMobileMiniPlayPause') || document.getElementById('btnBarPlayPause');
+      if (btn) btn.click();
+      setTimeout(syncFromPlayerBar, 120);
+    });
+  }
+  if (prevBtn) {
+    prevBtn.addEventListener('click', () => {
+      const btn = document.getElementById('btnBarPrev');
+      if (btn) btn.click();
+      setTimeout(syncFromPlayerBar, 180);
+    });
+  }
+  if (nextBtn) {
+    nextBtn.addEventListener('click', () => {
+      const btn = document.getElementById('btnBarNext');
+      if (btn) btn.click();
+      setTimeout(syncFromPlayerBar, 180);
+    });
+  }
+
+  // Interactive progress scrub
+  if (progTrack) {
+    progTrack.addEventListener('click', (e) => {
+      const rect = progTrack.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+      progFill.style.width = `${ratio * 100}%`;
+      if (typeof GlobalAudioPlayer !== 'undefined' && typeof GlobalAudioPlayer.seekTo === 'function') {
+        GlobalAudioPlayer.seekTo(ratio);
+      } else {
+        const spBar = document.getElementById('spotifyProgressBar');
+        if (spBar) {
+          const spRect = spBar.getBoundingClientRect();
+          spBar.dispatchEvent(new MouseEvent('click', {
+            bubbles: true,
+            clientX: spRect.left + ratio * spRect.width,
+            clientY: spRect.top + spRect.height / 2
+          }));
+        }
+      }
+      setTimeout(syncFromPlayerBar, 120);
+    });
+  }
+
+  if (lyricsExpandBtn && lyricsCard) {
+    lyricsExpandBtn.addEventListener('click', () => {
+      lyricsCard.classList.toggle('expanded');
+    });
+  }
+})();
+</script>
+
 </body>
 </html>
