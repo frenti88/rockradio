@@ -22277,5 +22277,167 @@
 })();
 </script>
 
+
+<script>
+// ============================================================================
+// SPOTIFY BACKGROUND & MOBILE LOCK-SCREEN CONNECTION STABILITY ENGINE
+// Keeps playback resilient when minimized, screen-locked, or switching networks
+// ============================================================================
+(function initSpotifyBackgroundStability() {
+  if (window._tsBgStabilityInit) return;
+  window._tsBgStabilityInit = true;
+
+  // 1. Minimal in-memory silent WAV keepalive so mobile OS (iOS/Android) keeps
+  //    the top-level audio session active while Spotify SDK plays in background.
+  const keepaliveAudio = new Audio();
+  keepaliveAudio.loop = true;
+  keepaliveAudio.volume = 0.001;
+  keepaliveAudio.setAttribute('playsinline', '');
+  // 0.5s silent 8kHz mono PCM WAV (base64)
+  keepaliveAudio.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+
+  let lastKnownUri = null;
+  let lastKnownPosMs = 0;
+  let userPaused = false;
+  let recovering = false;
+
+  function syncKeepalive(shouldRun) {
+    try {
+      if (shouldRun) {
+        if (keepaliveAudio.paused) keepaliveAudio.play().catch(() => {});
+      } else {
+        if (!keepaliveAudio.paused) keepaliveAudio.pause();
+      }
+    } catch (_) {}
+  }
+
+  // Track user's explicit pause/play intent and latest URI/position
+  const origPlaySdk = typeof GlobalAudioPlayer !== 'undefined' && GlobalAudioPlayer.playViaSpotifySdk;
+  if (origPlaySdk) {
+    GlobalAudioPlayer.playViaSpotifySdk = function(targetUri, durationMs, seqToken, onFallback) {
+      if (targetUri) {
+        lastKnownUri = targetUri;
+        lastKnownPosMs = 0;
+        userPaused = false;
+      }
+      syncKeepalive(true);
+      return origPlaySdk.apply(this, arguments);
+    };
+  }
+
+  const origStopSdk = typeof GlobalAudioPlayer !== 'undefined' && GlobalAudioPlayer.stopSpotifySdk;
+  if (origStopSdk) {
+    GlobalAudioPlayer.stopSpotifySdk = function() {
+      syncKeepalive(false);
+      return origStopSdk.apply(this, arguments);
+    };
+  }
+
+  const origToggle = typeof GlobalAudioPlayer !== 'undefined' && GlobalAudioPlayer.togglePlay;
+  if (origToggle) {
+    GlobalAudioPlayer.togglePlay = function() {
+      const wasPlaying = Boolean(this.spotifyIsPlaying);
+      userPaused = wasPlaying;
+      if (wasPlaying) syncKeepalive(false);
+      else if (this.activeEngine === 'sdk') syncKeepalive(true);
+      return origToggle.apply(this, arguments);
+    };
+  }
+
+  async function recoverSpotifySession(reason) {
+    if (recovering) return;
+    if (typeof GlobalAudioPlayer === 'undefined') return;
+    if (GlobalAudioPlayer.activeEngine !== 'sdk' || !GlobalAudioPlayer.spotifyIsPlaying || userPaused) {
+      syncKeepalive(false);
+      return;
+    }
+
+    recovering = true;
+    try {
+      // Proactive token refresh (keep session warm before expiry)
+      const token = (typeof getValidSpotifyToken === 'function') ? await getValidSpotifyToken() : null;
+      if (!token) return;
+
+      if (typeof spotifySdkPlayer !== 'undefined' && spotifySdkPlayer && typeof spotifySdkPlayer.getCurrentState === 'function') {
+        const state = await spotifySdkPlayer.getCurrentState().catch(() => null);
+        if (state && state.track_window && state.track_window.current_track) {
+          lastKnownUri = state.track_window.current_track.uri || lastKnownUri;
+          if (state.position > 0) lastKnownPosMs = state.position;
+
+          // If OS paused the audio unexpectedly during lock/network switch, resume it
+          if (state.paused && !userPaused && GlobalAudioPlayer.spotifyIsPlaying) {
+            console.log(`[Spotify Stability] Resuming after ${reason} at ${Math.round(lastKnownPosMs / 1000)}s`);
+            await spotifySdkPlayer.resume().catch(() => {});
+          }
+          return;
+        }
+      }
+
+      // State is null -> SDK WebSocket dropped while minimized/asleep. Reconnect & restore!
+      console.warn(`[Spotify Stability] SDK disconnected (${reason}), reconnecting...`);
+      const devId = (typeof ensureSpotifySdkReady === 'function')
+        ? await ensureSpotifySdkReady(6000)
+        : (typeof spotifySdkDeviceId !== 'undefined' ? spotifySdkDeviceId : null);
+
+      if (!devId || !lastKnownUri || userPaused || !GlobalAudioPlayer.spotifyIsPlaying) return;
+
+      const freshToken = await getValidSpotifyToken();
+      if (!freshToken) return;
+
+      // Wake device and resume at last known position
+      await fetch('https://api.spotify.com/v1/me/player', {
+        method: 'PUT',
+        headers: { 'Authorization': `Bearer ${freshToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ device_ids: [devId], play: false })
+      }).catch(() => {});
+      await new Promise(r => setTimeout(r, 350));
+
+      await fetch(`https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(devId)}`, {
+        method: 'PUT',
+        headers: { 'Authorization': `Bearer ${freshToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          uris: [lastKnownUri],
+          position_ms: Math.max(0, Math.floor(lastKnownPosMs || GlobalAudioPlayer.spotifyPositionMs || 0))
+        })
+      }).catch(() => {});
+    } finally {
+      recovering = false;
+    }
+  }
+
+  // Heartbeat every 25s while playing to keep token & SDK state healthy
+  setInterval(() => {
+    if (typeof GlobalAudioPlayer === 'undefined') return;
+    const isSdkPlaying = GlobalAudioPlayer.activeEngine === 'sdk' && GlobalAudioPlayer.spotifyIsPlaying && !userPaused;
+    syncKeepalive(isSdkPlaying);
+    if (!isSdkPlaying) return;
+
+    if (GlobalAudioPlayer.sdkActiveTrackUri) lastKnownUri = GlobalAudioPlayer.sdkActiveTrackUri;
+    if (GlobalAudioPlayer.spotifyPositionMs > 0) lastKnownPosMs = GlobalAudioPlayer.spotifyPositionMs;
+
+    // Proactively refresh token if within 5 minutes of expiry
+    const exp = parseInt(localStorage.getItem('sp_expires_at') || '0', 10);
+    if (exp && Date.now() > (exp - 300000) && typeof getValidSpotifyToken === 'function') {
+      getValidSpotifyToken(true).catch(() => {});
+    }
+
+    recoverSpotifySession('heartbeat');
+  }, 25000);
+
+  // Instant recovery on unlock / tab return / network reconnect
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      setTimeout(() => recoverSpotifySession('visibilitychange'), 400);
+    }
+  });
+  window.addEventListener('online', () => {
+    setTimeout(() => recoverSpotifySession('online'), 800);
+  });
+  window.addEventListener('pageshow', () => {
+    setTimeout(() => recoverSpotifySession('pageshow'), 400);
+  });
+})();
+</script>
+
 </body>
 </html>
