@@ -17669,7 +17669,13 @@
         if (delBtn) {
           delBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            removeCustomTrackFromDjFred(item.pairId || item.id);
+            if (typeof window.openDeleteConfirmModal === 'function') {
+              window.openDeleteConfirmModal(item.songTitle || item.title || 'esta canción', item.bandName || '', () => {
+                removeCustomTrackFromDjFred(item.pairId || item.id);
+              });
+            } else if (confirm(`¿Deseas eliminar «${item.songTitle || item.title || 'esta canción'}» de la lista?`)) {
+              removeCustomTrackFromDjFred(item.pairId || item.id);
+            }
           });
         }
         const playBtn = row.querySelector('.dj-row-play-btn');
@@ -22599,6 +22605,141 @@
   });
   window.addEventListener('pageshow', () => {
     setTimeout(() => recoverSpotifySession('pageshow'), 400);
+  });
+})();
+</script>
+
+
+<!-- =========================================================
+     DELETE CONFIRMATION MODAL (Desktop & Mobile)
+     ========================================================= -->
+<style>
+  #tsDeleteConfirmModal {
+    position: fixed;
+    inset: 0;
+    z-index: 100000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(0, 0, 0, 0.72);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+  #tsDeleteConfirmModal.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .ts-del-dialog {
+    width: 100%;
+    max-width: 360px;
+    background: linear-gradient(160deg, #1b1f2c 0%, #12151f 100%);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 18px;
+    padding: 22px 20px 18px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    color: #ffffff;
+    transform: scale(0.94);
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  #tsDeleteConfirmModal.open .ts-del-dialog {
+    transform: scale(1);
+  }
+  .ts-del-title {
+    font-size: 1.08rem;
+    font-weight: 800;
+    margin: 0 0 8px;
+    color: #ffffff;
+  }
+  .ts-del-desc {
+    font-size: 0.9rem;
+    line-height: 1.45;
+    color: rgba(255, 255, 255, 0.76);
+    margin: 0 0 20px;
+  }
+  .ts-del-actions {
+    display: flex;
+    gap: 10px;
+    justify-content: flex-end;
+  }
+  .ts-del-btn {
+    min-height: 44px;
+    padding: 0 18px;
+    border-radius: 999px;
+    font-size: 0.9rem;
+    font-weight: 700;
+    border: none;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .ts-del-btn.cancel {
+    background: rgba(255, 255, 255, 0.1);
+    color: #ffffff;
+  }
+  .ts-del-btn.cancel:hover {
+    background: rgba(255, 255, 255, 0.18);
+  }
+  .ts-del-btn.confirm {
+    background: #ef4444;
+    color: #ffffff;
+  }
+  .ts-del-btn.confirm:hover {
+    background: #dc2626;
+  }
+</style>
+
+<div id="tsDeleteConfirmModal" role="alertdialog" aria-modal="true" aria-labelledby="tsDelTitle" aria-describedby="tsDelDesc">
+  <div class="ts-del-dialog">
+    <h3 class="ts-del-title" id="tsDelTitle">¿Eliminar canción de la lista?</h3>
+    <p class="ts-del-desc" id="tsDelDesc">Esta canción se quitará de tu playlist de TrackStories.</p>
+    <div class="ts-del-actions">
+      <button type="button" class="ts-del-btn cancel" id="tsDelCancelBtn">Cancelar</button>
+      <button type="button" class="ts-del-btn confirm" id="tsDelConfirmBtn">Eliminar</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function initDeleteConfirmModal() {
+  const modal = document.getElementById('tsDeleteConfirmModal');
+  const titleEl = document.getElementById('tsDelTitle');
+  const descEl = document.getElementById('tsDelDesc');
+  const cancelBtn = document.getElementById('tsDelCancelBtn');
+  const confirmBtn = document.getElementById('tsDelConfirmBtn');
+  if (!modal || !cancelBtn || !confirmBtn) return;
+
+  let pendingConfirm = null;
+
+  function closeModal() {
+    modal.classList.remove('open');
+    pendingConfirm = null;
+  }
+
+  window.openDeleteConfirmModal = function(songTitle, bandName, onConfirm) {
+    pendingConfirm = onConfirm;
+    if (titleEl) titleEl.textContent = '¿Eliminar canción?';
+    if (descEl) {
+      const label = bandName ? `«${songTitle}» de ${bandName}` : `«${songTitle}»`;
+      descEl.textContent = `¿Seguro que quieres eliminar ${label} de tu lista?`;
+    }
+    modal.classList.add('open');
+    confirmBtn.focus();
+  };
+
+  cancelBtn.addEventListener('click', closeModal);
+  confirmBtn.addEventListener('click', () => {
+    const fn = pendingConfirm;
+    closeModal();
+    if (typeof fn === 'function') fn();
+  });
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) closeModal();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && modal.classList.contains('open')) closeModal();
   });
 })();
 </script>
