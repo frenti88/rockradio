@@ -35,7 +35,7 @@ from typing import Dict, List, Optional, Sequence
 import numpy as np
 
 SR = 48000
-DEFAULT_VOICE_ID = "96e5d63e023a4fd5b7926226ed8db011"
+DEFAULT_VOICE_ID = "fc22261c7b62463d868d67867ab91669"
 DEFAULT_MODEL_ID = "drama-3"
 
 
